@@ -1,6 +1,0 @@
-query_id,query,expected_department,relevant_professors,notes
-q01,machine learning for climate data,Computer Science,Professor A (placeholder);Professor B (placeholder);Professor D (placeholder),PLACEHOLDER row for the sample data. Replace with real queries and real professors.
-q02,AI that helps doctors,Computer Science,Professor E (placeholder);Professor F (placeholder),PLACEHOLDER. Tests vocabulary gap: no professor page says "doctors".
-q03,sustainable supply chains,Lally School of Management,Professor C (placeholder),PLACEHOLDER.
-q04,better batteries for electric cars,Materials Science and Engineering,Professor G (placeholder),PLACEHOLDER. Tests plain language vs technical wording.
-q05,robots on farms,"Mechanical, Aerospace, and Nuclear Engineering",Professor I (placeholder),PLACEHOLDER.

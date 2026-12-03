@@ -1,9 +1,0 @@
-# One URL per line: faculty profile pages, lab pages, or department research pages.
-# Lines starting with # are ignored.
-#
-# Tip: start with one department, check the output in data/raw/pages.jsonl,
-# then add more. Check each site's robots.txt and terms of use first.
-#
-# Examples of the kinds of pages to add (replace with real URLs you collect):
-# https://<department>.rpi.edu/people/<faculty-name>
-# https://<lab-name>.rpi.edu/research

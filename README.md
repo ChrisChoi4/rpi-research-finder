@@ -1,132 +1,166 @@
 # RPI Research Finder
 
-An AI agent that helps RPI students and faculty find research by topic. Type an interest in plain
-language, like "machine learning for climate data", and get back related research projects, the
-professors leading them, a short summary, and a link to the source.
+A website where RPI students describe a research interest in their own words, like
+*"how people decide who to trust online"*, and get back the RPI professors whose work matches.
 
-Class project for Intro to Machine Learning Applications (Option B: agentic AI for the RPI community).
+It works by **semantic search**: every professor's profile and the user's question are turned into
+embeddings (lists of numbers that capture meaning), and the professors whose embeddings are closest
+to the question are shown. That's why it can match a question to a profile even when they use
+different words.
+
+## Files
+
+The project runs in four numbered steps. Run them in order.
+
+| File | What it does |
+|---|---|
+| `settings.py` | All settings in one place: which departments to scrape, which models, file names |
+| `step1_scrape_faculty.py` | Collects faculty profiles from faculty.rpi.edu into `data/faculty.csv` |
+| `step2_build_embeddings.py` | Splits profiles into chunks and turns them into embeddings |
+| `step3_website.py` | The chat website (built with Streamlit) |
+| `step4_evaluate.py` | Measures search accuracy for the report |
+| `search_engine.py` | The search logic used by steps 3 and 4 (not run directly) |
+| `llm_summary.py` | Optional: adds AI-written summaries of results (see "Where an LLM fits") |
+| `test_queries.csv` | Labeled test searches used by step 4 |
+| `requirements.txt` | The Python packages to install |
+| `data/` | Created by steps 1 and 2. Holds the scraped data and embeddings |
+
+## Setup (once)
+
+Open the project folder in VS Code, then open a terminal (**Terminal > New Terminal**) and run:
+
+```bash
+python3 -m venv .venv               # create a private Python environment for this project
+source .venv/bin/activate           # turn it on (Windows: .venv\Scripts\activate)
+pip install -r requirements.txt     # install the packages (takes a few minutes)
+```
+
+Then press **Cmd + Shift + P**, choose **Python: Select Interpreter**, and pick the one with `.venv`.
+
+Each time you open a new terminal, turn the environment back on with `source .venv/bin/activate`.
+
+## Running it
+
+```bash
+# Step 1: scrape the faculty directory (try a quick test first)
+python step1_scrape_faculty.py --limit 3     # 3 professors per department, takes about 30 seconds
+python step1_scrape_faculty.py               # everything, takes several minutes
+
+# Step 2: build the embeddings (downloads the model the first time)
+python step2_build_embeddings.py
+
+# Step 3: start the website, which opens in your browser
+streamlit run step3_website.py
+```
+
+Stop the website with **Ctrl + C** in the terminal.
+
+**Important:** whenever you re-run step 1, re-run step 2 afterward. The website checks for this and
+tells you if the two are out of sync.
 
 ## How it works
 
-```
-query ──> expand with related terms (LLM, optional)
-      ──> retrieve matching text chunks (keyword baseline OR semantic embeddings)
-      ──> group by professor, rank fairly (top-2 average, recency boost)
-      ──> drop weak matches ("no confident match")
-      ──> plain-language summary from the retrieved text only, with source links
-```
+### Step 1: Scraping
 
-## Project structure
+RPI's faculty directory has a page for each department (for example
+`faculty.rpi.edu/departments/computer-science`) that links to every professor's profile. Each profile
+has **About**, **Research**, and **Publications** sections. The scraper:
 
-```
-rpi-research-finder/
-├── data/
-│   ├── seed_urls.txt          # pages for the scraper to collect
-│   ├── raw/                   # scraper output (not committed)
-│   ├── processed/             # combined documents + search index (not committed)
-│   └── sample/                # small PLACEHOLDER dataset so the code runs right away
-├── src/
-│   ├── config.py              # paths and settings from .env
-│   ├── scraper/
-│   │   ├── scrape_pages.py    # faculty, lab, and department web pages
-│   │   ├── openalex.py        # RPI publications from the OpenAlex API
-│   │   └── combine.py         # merge raw files into one documents file
-│   ├── index/
-│   │   ├── build_index.py     # chunk documents and compute embeddings
-│   │   └── search.py          # keyword (TF-IDF) and semantic search
-│   └── agent/
-│       ├── llm.py             # optional query expansion and summaries
-│       └── agent.py           # the full pipeline, run from the command line
-├── eval/
-│   ├── test_queries.csv       # hand-labeled test queries
-│   └── evaluate.py            # precision@K, recall@K, cross-department hit rate
-├── notebooks/                 # exploration only
-├── prompts.md                 # GenAI prompt log for the report
-├── requirements.txt
-└── .env.example
-```
+1. Opens each department page in `settings.DEPARTMENTS`, plus its page 2, 3, and so on
+2. Collects every profile link (profile URLs look like `faculty.rpi.edu/first-last`)
+3. Opens each profile and reads the name, department, and the text under each section heading
+4. Saves one row per professor to `data/faculty.csv`, with columns
+   `name, department, profile_url, about, research, publications, listed_under`
 
-## Setup
+It follows the site's `robots.txt` rules and waits one second between requests so it doesn't overload
+RPI's servers. If a profile has an unusual layout without those headings, the scraper keeps all of its
+main text instead, so nobody is dropped.
 
-```bash
-# 1. Create a virtual environment
-python -m venv .venv
-source .venv/bin/activate        # Windows: .venv\Scripts\activate
+To add departments, open https://faculty.rpi.edu/departments, click one, and copy the end of its URL
+into `DEPARTMENTS` in `settings.py`.
 
-# 2. Install packages
-pip install -r requirements.txt
+### Step 2: Embeddings
 
-# 3. Create your .env file from the template, then fill in any keys you have
-cp .env.example .env             # Windows: copy .env.example .env
-```
+An embedding model reads text and outputs a list of numbers (384 for MiniLM) that represents what the
+text means. Texts about similar topics get similar numbers, even with different wording.
 
-An API key is optional. Without one, the agent skips query expansion and summaries but still searches and ranks.
+The model only reads about 200 words of any text, and many profiles are longer. So each profile is
+split into **chunks** of about 150 words (neighboring chunks overlap a little so sentences aren't cut
+in half), and each chunk gets its own embedding. `data/chunks.csv` records which professor each chunk
+came from.
 
-## Quick start (runs on the placeholder sample data)
+### Step 3: The website
 
-```bash
-# Keyword baseline, no downloads needed
-python -m src.agent.agent "machine learning for climate data" --method keyword --no-llm
+When a user sends a message:
 
-# Semantic search (downloads a small embedding model the first time)
-python -m src.index.build_index
-python -m src.agent.agent "AI that helps doctors"
+1. **The question is embedded** with the same model used in step 2. This matters: embeddings from
+   different models aren't comparable.
+2. **Cosine similarity** is calculated between the question and every chunk. It measures how close two
+   embeddings point in the same direction: 1 means the same meaning, 0 means unrelated. Because every
+   embedding was scaled to length 1 in step 2, this is a single multiplication (`embeddings @ query`).
+3. **Each professor's score is their best chunk's score**, so a professor with a long profile doesn't
+   fill every spot in the results.
+4. **Weak matches are dropped** using the minimum score slider, and the department filter is applied.
+5. **The top professors are shown** with their department, research areas, the passage that matched
+   best, and a link to their profile.
 
-# Compare both methods on the test queries
-python -m eval.evaluate
-```
+Streamlit re-runs the whole script every time the user does something. `@st.cache_resource` keeps the
+model loaded between re-runs, and `st.session_state` keeps the chat history.
 
-On the sample data, the keyword baseline finds nothing for "AI that helps doctors" because no document
-uses the word "doctors". That vocabulary gap is the main thing the semantic method should fix, and it's
-a good example for the presentation.
+### Step 4: Evaluation
 
-## Using real RPI data
+Compares three search methods on the queries in `test_queries.csv`:
 
-```bash
-# 1. Add faculty and lab page URLs to data/seed_urls.txt, then:
-python -m src.scraper.scrape_pages
-
-# 2. Download RPI publications from OpenAlex
-python -m src.scraper.openalex --since 2021-01-01
-
-# 3. Merge everything into data/processed/documents.jsonl
-python -m src.scraper.combine
-
-# 4. Rebuild the semantic index (re-run this whenever the documents change)
-python -m src.index.build_index
-```
-
-Once `data/processed/documents.jsonl` exists, everything uses it instead of the sample.
-
-Things to clean up by hand:
-- `scrape_pages.py` guesses professor names from page titles and leaves the department blank. Each
-  department's site is formatted differently, so update `parse_faculty_fields()` or fix the fields by hand.
-- OpenAlex includes grad students and postdocs as RPI authors. Filter to faculty by matching against
-  your scraped faculty list, and fill in departments from that list too.
-
-Then replace the placeholder rows in `eval/test_queries.csv` with real queries and real professors.
-Label them before looking at the system's output so the evaluation is fair. Note that precision@5 tops
-out at 0.2 for a query with only one relevant professor, so recall and the cross-department rate are
-worth reporting alongside it.
-
-## Working together
-
-1. **Pull before you start:** `git checkout main && git pull`
-2. **Branch for each task:** `git checkout -b scraper-engineering-pages`
-3. **Commit small and often:** `git add . && git commit -m "Scrape engineering faculty pages"`
-4. **Push and open a pull request:** `git push -u origin scraper-engineering-pages`, then open the PR on GitHub. Your partner reviews and merges it.
-
-Rules of thumb:
-- Never commit `.env` or API keys. Share keys privately.
-- Don't commit large data. Share `data/raw` and `data/processed` through Google Drive, or just re-run the scripts.
-- Clear notebook outputs before committing.
-- Log GenAI use in `prompts.md` as you go.
-
-## Suggested split
-
-| Partner 1: data | Partner 2: agent and evaluation |
+| Method | How it matches |
 |---|---|
-| Collect seed URLs by department | Tune ranking (`rank_professors`, `MIN_SCORE`) |
-| Fix professor and department parsing | Test query expansion and summary prompts |
-| Run OpenAlex and filter to faculty | Write real test queries and labels (together) |
-| Combine and clean documents | Run the evaluation, make charts for the report |
+| Keyword (TF-IDF) | Exact words, like a normal site search. The baseline. |
+| `all-MiniLM-L6-v2` | Meaning, with a small fast model (what the website uses) |
+| `all-mpnet-base-v2` | Meaning, with a larger, usually more accurate model |
+
+```bash
+python step2_build_embeddings.py --all    # build embeddings for both models
+python step4_evaluate.py
+```
+
+It reports **precision@5** (how many of the top 5 are relevant), **recall@5** (how many of the relevant
+professors were found), and **hit rate@5** (how often at least one relevant professor is in the top 5),
+and saves the table to `data/evaluation_results.csv` for the report.
+
+`test_queries.csv` has three example rows. Replace them with 30 or more of your own queries. For each
+one, list every relevant professor, separated by semicolons, using names exactly as they appear in
+`data/faculty.csv`. **Write the labels before looking at the search results**, so the test is fair.
+
+## Where an LLM fits
+
+The search itself doesn't use an LLM. The embedding model does the matching. An LLM is an optional
+layer **after** the search, in `llm_summary.py`:
+
+- Turn on **"Write a short AI summary"** in the website's sidebar and paste an Anthropic API key
+  (from https://console.anthropic.com). You can also set it as an environment variable named
+  `ANTHROPIC_API_KEY`.
+- The LLM reads only the matched professors' scraped text and writes a 2 to 4 sentence answer above
+  the results, explaining how each professor connects to the question.
+- It's told never to add information that isn't in that text, so it can't invent research.
+- If the key is missing or wrong, the website still shows the normal search results.
+
+Other places an LLM could fit, described at the bottom of `llm_summary.py`: rewriting vague questions
+into technical terms before searching, and answering follow-up questions about the results.
+
+## Putting the website online (optional)
+
+1. Run steps 1 and 2, then commit and push the `data/` folder to GitHub (the files are small).
+2. Go to https://share.streamlit.io, sign in with GitHub, and click **Create app**.
+3. Choose this repo and set the main file to `step3_website.py`.
+4. For AI summaries, add `ANTHROPIC_API_KEY` under the app's **Settings > Secrets**.
+
+## Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| `ModuleNotFoundError` | The environment isn't on. Run `source .venv/bin/activate` |
+| Step 1 finds 0 profiles | Check the department name in `settings.py` matches the end of its URL on faculty.rpi.edu |
+| Profiles have empty `research` | That professor's page has no Research section. Their About text is still searched |
+| Website says the data isn't ready | Run steps 1 and 2 first |
+| Website says the files are out of sync | You re-ran step 1. Re-run step 2 |
+| Every search says "no strong match" | Lower the minimum match score in the sidebar |
+| Step 4 warns a name isn't in faculty.csv | Fix the spelling in `test_queries.csv` to match `data/faculty.csv` |

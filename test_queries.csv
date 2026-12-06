@@ -1,4 +1,19 @@
 query_id,query,relevant_professors,notes
-q1,how people decide who to trust online,Sibel Adali,EXAMPLE - check against her profile and add every other relevant professor
-q2,teaching robots to make ethical decisions,Selmer Bringsjord,EXAMPLE - check against his profile and add every other relevant professor
-q3,how employees behave and work together in organizations,Timothy Golden,EXAMPLE - check against his profile and add every other relevant professor
+q1,how people decide who to trust online,Sibel Adali; Dorit Nevo,trust and social networks; how people assess information from systems
+q2,teaching robots to make ethical decisions,Selmer Bringsjord; Bram Van Heuveln; Daniel Thero,machine/robot ethics; roboethics; akratic robots
+q3,how employees behave and work together in organizations,Timothy Golden; Sam Strizver; Tom Begley,remote work; employee trust and mental health; organizational change
+q4,making buildings survive earthquakes,Michael Symans; Christos Varsamis; Mourad Zeghal; Ricardo Dobry; Omar El-Shafee,structural and geotechnical earthquake engineering
+q5,how pollution and climate change affect lakes,Kevin Rose; Jeremy Farrell; Jonathan Stetler; Kait Reinl; Sandra Nierzwicki-Bauer,freshwater ecology
+q6,how the shape of a protein controls what it does,Catherine Royer; George Makhatadze; Keith Fraser; Chunyu Wang; Susan Gilbert,protein structure and dynamics
+q7,why brain cells die in Alzheimer's and Parkinson's,Chunyu Wang; Eric Rutledge; Dan Iascone,neurodegeneration
+q8,body clocks and daily sleep-wake rhythms,Jennifer Hurley; Dan Iascone,circadian rhythms (Iascone: BMAL1 paper)
+q9,predicting the stock market and managing investment risk,Aparna Gupta; Chanaka Edirisinghe; Yihe Yu; Malik Magdon-Ismail; Uzma Mushtaque,quantitative finance and forecasting
+q10,protecting computers from hackers,Jidong Xiao; Ana Milanova; Lei Yu; Sean Atkinson; Bulent Yener,computer security
+q11,AI that can understand and talk in human language,Tomek Strzalkowski; Marjorie McShane; Sergei Nirenburg; Mohammad Mohammadi Amiri; Mei Si,NLP and conversational agents
+q12,self-driving cars and smarter traffic,Sean X. He; Ruimin Ke; Radoslav Ivanov; Cara Wang,autonomous vehicles and transportation systems
+q13,getting packages delivered and supply chains running smoothly,Kedong Chen; M. Hakan Hekimoglu; Sebastian Souyris; Jose Holguin-Veras; Chris McDermott,supply chain and logistics
+q14,using AI to read X-rays and CT scans,Ge Wang; Pingkun Yan; Wes Turner; Bulent Yener,medical imaging
+q15,what bacteria do inside animals and people,Andrea Unzueta Martinez; Blanca Barquera,host-microbe interactions
+q16,how muscles generate force for movement,Doug Swank; Seemanti Ramanath,muscle physiology
+q17,making supercomputers and parallel programs run faster,Chris Carothers; Mark Gilder; Mark Shephard; W Randolph Franklin; Liu Liu,high-performance and parallel computing
+q18,cleaning up drinking water and wastewater,James (Chip) Kilduff; Eyosias Ashenafi; Marianne Nyman,water quality and treatment

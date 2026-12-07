@@ -12,12 +12,10 @@ Stop it with Ctrl + C in the terminal.
 
 Built with Streamlit, which turns a Python script into a web page. Important thing to know:
 Streamlit re-runs this whole file from top to bottom every time the user does anything
-(types a message, moves a slider). That's why:
+(types a message, picks a filter). That's why:
     - the search engine is loaded with @st.cache_resource (so it loads only ONCE, not every time)
     - the chat history is kept in st.session_state (which survives the re-runs)
 """
-
-import os
 
 import streamlit as st
 
@@ -25,6 +23,8 @@ import settings
 from search_engine import SemanticSearch
 
 st.set_page_config(page_title="RPI Research Finder", page_icon="🔎", layout="centered")
+
+NUMBER_OF_RESULTS = 5  # every search shows exactly this many professors
 
 
 # ---------------------------------------------------------------------------
@@ -52,22 +52,8 @@ except (FileNotFoundError, ValueError) as error:
 
 with st.sidebar:
     st.header("Search settings")
-    number_of_results = st.slider("Number of professors to show", 1, 10, settings.DEFAULT_NUMBER_OF_RESULTS)
-    minimum_score = st.slider(
-        "Minimum match score", 0.0, 0.6, settings.DEFAULT_MINIMUM_SCORE, step=0.05,
-        help="Results below this score are hidden. Lower it if you get no results.",
-    )
     all_departments = sorted(engine.faculty["department"].unique())
     chosen_departments = st.multiselect("Only these departments (optional)", all_departments)
-
-    st.divider()
-    st.header("AI summary (optional)")
-    use_llm = st.toggle("Write a short AI summary of the results", value=False)
-    # The key is read from an environment variable if one is set, otherwise typed in here.
-    # It is never saved to a file.
-    api_key = os.environ.get("ANTHROPIC_API_KEY", "")
-    if use_llm and not api_key:
-        api_key = st.text_input("Anthropic API key", type="password")
 
     st.divider()
     st.caption(f"Searching {len(engine.faculty)} professors using `{engine.name}`.")
@@ -91,8 +77,8 @@ def safe_text(text, max_characters=None):
 def format_results(results):
     """Build the reply as Markdown text: one block per professor."""
     if results.empty:
-        return ("I couldn't find a strong match for that. Try describing it a different way, "
-                "or lower the **Minimum match score** in the sidebar.")
+        return ("I couldn't find any professors for that. Try describing it a different way, "
+                "or clear the department filter in the sidebar.")
 
     lines = ["Here are the professors whose work best matches your search:\n"]
     for number, professor in enumerate(results.itertuples(), start=1):
@@ -108,7 +94,7 @@ def format_results(results):
 # The chat
 # ---------------------------------------------------------------------------
 
-st.title("🔎 RPI Research Finder")
+st.title("RPI Research Finder")
 st.write("Describe a research topic you're curious about, in your own words, "
          "and I'll find RPI professors working on it.")
 
@@ -132,23 +118,12 @@ if query:
     # 2. Search, then build and show the reply
     with st.chat_message("assistant"):
         with st.spinner("Searching..."):
-            results = engine.search(query, number_of_results, minimum_score, chosen_departments)
+            # minimum_score=-1.0 turns off the score cutoff, so the top 5 always show
+            # (cosine similarity never goes below -1).
+            results = engine.search(query, NUMBER_OF_RESULTS, minimum_score=-1.0,
+                                    departments=chosen_departments)
 
         reply = format_results(results)
-
-        # 3. Optional LLM summary, placed above the result list
-        if use_llm and not results.empty:
-            if not api_key:
-                st.warning("Add an API key in the sidebar to get AI summaries.")
-            else:
-                try:
-                    from llm_summary import summarize_results
-                    with st.spinner("Writing a summary..."):
-                        summary = summarize_results(query, results, api_key)
-                    reply = f"{safe_text(summary)}\n\n---\n\n{reply}"
-                except Exception as error:  # e.g. wrong key or no internet: still show the results
-                    st.warning(f"The AI summary didn't work ({error}). Showing search results only.")
-
         st.markdown(reply)
 
     st.session_state.messages.append({"role": "assistant", "content": reply})

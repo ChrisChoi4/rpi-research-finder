@@ -5,6 +5,7 @@
 
 # Python's virtual environment (each person makes their own)
 .venv/
+.venv-old/
 venv/
 env/
 ENV/

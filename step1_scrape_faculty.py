@@ -1,25 +1,8 @@
-"""
-step1_scrape_faculty.py
------------------------
-STEP 1: Collect faculty research information from RPI's public faculty directory
-(https://faculty.rpi.edu) and save it as a table (a pandas DataFrame).
+"""Step 1: scrape faculty profiles from faculty.rpi.edu into data/faculty.csv.
 
-How to run (from the project folder):
-    python step1_scrape_faculty.py              # scrape every department in settings.py
-    python step1_scrape_faculty.py --limit 3    # quick test: only 3 professors per department
-
-Output:
-    data/faculty.csv  (one row per professor)
-
-How it works:
-    1. Open each department's page, e.g. https://faculty.rpi.edu/departments/computer-science
-    2. Collect the link to every professor's profile on that page (and on page 2, 3, ...)
-    3. Open each profile and pull out the name, department, "About" text,
-       "Research" text, and publication titles
-    4. Save everything into one DataFrame and write it to data/faculty.csv
-
-Being polite: the scraper checks RPI's robots.txt rules, identifies itself,
-and waits between requests (see SECONDS_BETWEEN_REQUESTS in settings.py).
+Usage:
+    python step1_scrape_faculty.py              # all departments in settings.py
+    python step1_scrape_faculty.py --limit 3    # quick test: 3 professors per department
 """
 
 import argparse
@@ -33,26 +16,19 @@ from bs4 import BeautifulSoup, Comment, NavigableString, Tag
 
 import settings
 
-# Tells RPI's server who is making the requests.
 HEADERS = {"User-Agent": "RPI-Research-Finder (student class project)"}
 
-# Links on faculty.rpi.edu that look like "faculty.rpi.edu/<something>" but are NOT
-# professor profiles (they're menus and site pages), so we skip them.
+# Top-level site pages that aren't profiles.
 NOT_PROFILE_PAGES = {
     "search", "departments", "centers", "saml", "taxonomy", "node", "user",
     "sites", "core", "themes", "modules", "contact", "home",
 }
 
-# Safety limit so a broken "next page" link can't make the scraper loop forever.
+# Stops runaway pagination.
 MAX_PAGES_PER_DEPARTMENT = 20
 
 
-# ---------------------------------------------------------------------------
-# Downloading pages
-# ---------------------------------------------------------------------------
-
 def load_robots_rules():
-    """Read faculty.rpi.edu/robots.txt, the site's rules for automated visitors."""
     rules = robotparser.RobotFileParser()
     rules.set_url(settings.FACULTY_SITE + "/robots.txt")
     try:
@@ -64,45 +40,40 @@ def load_robots_rules():
 
 
 def download_page(session, url, robots_rules):
-    """Download one web page and return it as a BeautifulSoup object (or None if it fails)."""
+    """Return the page as BeautifulSoup, or None on failure."""
     if robots_rules is not None and not robots_rules.can_fetch(HEADERS["User-Agent"], url):
         print(f"  Skipped (robots.txt doesn't allow it): {url}")
         return None
 
     try:
         response = session.get(url, headers=HEADERS, timeout=20)
-        response.raise_for_status()  # turns errors like "404 Not Found" into an exception
+        response.raise_for_status()
     except requests.RequestException as error:
         print(f"  Could not download {url}: {error}")
         return None
     finally:
-        time.sleep(settings.SECONDS_BETWEEN_REQUESTS)  # wait before the next request
+        time.sleep(settings.SECONDS_BETWEEN_REQUESTS)
 
     return BeautifulSoup(response.text, "html.parser")
 
 
-# ---------------------------------------------------------------------------
-# Finding professor profile links on a department page
-# ---------------------------------------------------------------------------
-
 def is_profile_link(full_url):
-    """Profile pages look like https://faculty.rpi.edu/first-last (exactly one word after the slash)."""
+    """Profile URLs look like https://faculty.rpi.edu/first-last."""
     parsed = urlparse(full_url)
     if parsed.netloc != urlparse(settings.FACULTY_SITE).netloc:
-        return False  # a link to some other website
+        return False
     if parsed.query:
-        return False  # links with "?..." are filters or page numbers, not profiles
+        return False
 
     path_parts = [part for part in parsed.path.split("/") if part]
     if len(path_parts) != 1:
-        return False  # e.g. /departments/computer-science has two parts
+        return False
 
     page_name = path_parts[0]
-    return page_name not in NOT_PROFILE_PAGES and "." not in page_name  # "." skips files like robots.txt
+    return page_name not in NOT_PROFILE_PAGES and "." not in page_name  # skip files like robots.txt
 
 
 def find_profile_links(page):
-    """Return the set of every professor profile URL on a page."""
     links = set()
     for link in page.find_all("a", href=True):
         full_url = urljoin(settings.FACULTY_SITE + "/", link["href"]).split("#")[0].rstrip("/")
@@ -112,12 +83,11 @@ def find_profile_links(page):
 
 
 def get_department_profile_links(session, department, robots_rules):
-    """Go through page 1, 2, 3, ... of a department listing and collect all profile links."""
     department_url = f"{settings.FACULTY_SITE}/departments/{department}"
     all_links = set()
 
     for page_number in range(MAX_PAGES_PER_DEPARTMENT):
-        # The site numbers pages from 0: the first page has no "?page=", the second is "?page=1".
+        # Pages are numbered from 0; the first page has no ?page=.
         url = department_url if page_number == 0 else f"{department_url}?page={page_number}"
         page = download_page(session, url, robots_rules)
         if page is None:
@@ -125,46 +95,34 @@ def get_department_profile_links(session, department, robots_rules):
 
         new_links = find_profile_links(page) - all_links
         if not new_links:
-            break  # this page added no new professors, so we've reached the end
+            break
         all_links.update(new_links)
 
         if not has_next_page(page, page_number + 1):
-            break  # no link to the next page, so this was the last one
+            break
 
     return sorted(all_links)
 
 
 def has_next_page(page, next_page_number):
-    """Check whether the page has a link to the next page of the listing (e.g. "?page=1")."""
     for link in page.find_all("a", href=True):
         if f"page={next_page_number}" in link["href"] and "search" not in link["href"]:
             return True
     return False
 
 
-# ---------------------------------------------------------------------------
-# Reading one professor's profile page
-# ---------------------------------------------------------------------------
-
 def text_under_heading(heading):
-    """Collect all the text after a heading, up to the next heading of the same level.
-
-    A profile page has sections like:
-        <h2>About</h2>        ...biography...
-        <h2>Research</h2>     ...focus areas...
-        <h2>Publications</h2> ...paper titles...
-    This walks forward through the page from one <h2> and stops at the next one.
-    """
+    """Return the text between this <h2> and the next one."""
     pieces = []
     for element in heading.next_elements:
         if isinstance(element, Tag) and element.name in ("h2", "footer"):
-            break  # reached the next section (or the bottom of the page)
+            break
         if not isinstance(element, NavigableString) or isinstance(element, Comment):
             continue
         if heading in element.parents:
-            continue  # skip the heading's own words
+            continue
         if element.parent.name in ("script", "style"):
-            continue  # skip code that isn't visible on the page
+            continue
         text = element.strip()
         if text == "Back to top":
             break
@@ -174,7 +132,7 @@ def text_under_heading(heading):
 
 
 def link_texts_under_heading(heading):
-    """Collect the text of each link in a section. Used for publication titles, which are links."""
+    """Return the link texts in a section (publication titles)."""
     titles = []
     for element in heading.next_elements:
         if isinstance(element, Tag) and element.name in ("h2", "footer"):
@@ -187,7 +145,7 @@ def link_texts_under_heading(heading):
 
 
 def find_section(page, section_name):
-    """Find the <h2> heading with this name. If several match, use the one with the most text after it."""
+    """Find the <h2> with this name; if several match, use the one with the most text."""
     matches = [h for h in page.find_all("h2") if h.get_text(strip=True).lower() == section_name.lower()]
     if not matches:
         return None
@@ -195,16 +153,12 @@ def find_section(page, section_name):
 
 
 def find_department_name(page, name_heading):
-    """The department is a link (to /departments/...) shown right under the professor's name.
-
-    We only look between the name and the first section heading, so we never pick up
-    a department link from the page footer by mistake.
-    """
+    """Find the department link between the name and the first section heading."""
     if name_heading is None:
         return ""
     for tag in name_heading.find_all_next(["a", "h2", "footer"]):
         if tag.name in ("h2", "footer"):
-            break  # reached the About section or the footer without finding a department
+            break
         path_parts = [p for p in urlparse(urljoin(settings.FACULTY_SITE + "/", tag.get("href", ""))).path.split("/") if p]
         if len(path_parts) == 2 and path_parts[0] == "departments":
             return tag.get_text(strip=True)
@@ -212,7 +166,7 @@ def find_department_name(page, name_heading):
 
 
 def main_page_text(page):
-    """Backup plan: if a profile has no About/Research sections, take all the main text instead."""
+    """Fallback for profiles without About/Research sections."""
     main = page.find("main") or page.body or page
     for tag in main.find_all(["nav", "header", "footer", "script", "style"]):
         tag.decompose()
@@ -220,7 +174,6 @@ def main_page_text(page):
 
 
 def read_profile(page, profile_url, department_slug):
-    """Turn one profile page into a dictionary (which becomes one row of the DataFrame)."""
     name_heading = page.find("h1")
     name = name_heading.get_text(strip=True) if name_heading else ""
 
@@ -233,7 +186,7 @@ def read_profile(page, profile_url, department_slug):
     publications = link_texts_under_heading(publications_heading) if publications_heading else []
 
     if not about and not research:
-        about = main_page_text(page)  # page uses a different layout; keep its text anyway
+        about = main_page_text(page)
 
     return {
         "name": name,
@@ -241,18 +194,13 @@ def read_profile(page, profile_url, department_slug):
         "profile_url": profile_url,
         "about": about,
         "research": research,
-        # Publication titles are joined into one string with " | " between them.
         "publications": " | ".join(publications),
-        "listed_under": department_slug,  # which department page we found them on
+        "listed_under": department_slug,
     }
 
 
-# ---------------------------------------------------------------------------
-# Main program
-# ---------------------------------------------------------------------------
-
 def scrape(limit=None):
-    session = requests.Session()  # reuses one connection, which is faster
+    session = requests.Session()
     robots_rules = load_robots_rules()
     rows = []
     already_scraped = set()
@@ -266,7 +214,7 @@ def scrape(limit=None):
 
         for number, profile_url in enumerate(profile_links, start=1):
             if profile_url in already_scraped:
-                continue  # a professor can be listed in more than one department
+                continue  # listed in more than one department
             already_scraped.add(profile_url)
 
             page = download_page(session, profile_url, robots_rules)
@@ -280,10 +228,10 @@ def scrape(limit=None):
         "name", "department", "profile_url", "about", "research", "publications", "listed_under",
     ])
 
-    # Clean up: drop rows with no name or no text at all, since they can't be searched.
+    # Drop rows with no name or no text.
     has_text = (faculty["about"].str.len() + faculty["research"].str.len() + faculty["publications"].str.len()) > 0
     faculty = faculty[(faculty["name"] != "") & has_text]
-    # If the department link wasn't found, use the department page we found them on.
+    # Fall back to the listing department if none was found on the profile.
     missing = faculty["department"] == ""
     faculty.loc[missing, "department"] = (
         faculty.loc[missing, "listed_under"].str.replace("-", " ").str.title().str.replace(" And ", " and ")

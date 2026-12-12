@@ -1,18 +1,9 @@
-"""
-RPI Research Finder  (Intro to ML - Option B)
----------------------------------------------
-Pipeline:
-  1. SCRAPE   public RPI department/people pages -> one row per professor
-  2. STORE    everything in a pandas DataFrame (cached to CSV)
-  3. VECTORIZE each professor's text with TF-IDF
-  4. MATCH    a student's question/interest via cosine similarity
-  5. ANSWER   top-k professors with department, title, score, profile link
+"""Original standalone version: scrape department pages and match with TF-IDF.
 
 Usage:
-    pip install requests beautifulsoup4 pandas scikit-learn
-    python rpi_research_finder.py --scrape        # build/refresh data/professors.csv
-    python rpi_research_finder.py                 # chat loop (uses cached CSV)
-    python rpi_research_finder.py --demo          # run on built-in sample data (no internet)
+    python researchfinder.py --scrape    # refresh data/professors.csv
+    python researchfinder.py             # chat loop
+    python researchfinder.py --demo      # built-in sample data, no internet
 """
 
 import argparse
@@ -27,14 +18,11 @@ from bs4 import BeautifulSoup
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
-# --------------------------------------------------------------------------
-# CONFIG  -- edit these URLs / keywords after inspecting each page in your browser
-# --------------------------------------------------------------------------
 DATA_PATH = Path("data/professors.csv")
 HEADERS = {"User-Agent": "Mozilla/5.0 (RPI class project; contact: your_rpi_email)"}
-REQUEST_DELAY = 1.0  # seconds between requests: be polite to the server
+REQUEST_DELAY = 1.0  # seconds
 
-# department name -> people/faculty listing page (verify each one still works)
+# department name -> people listing page
 DEPARTMENT_URLS = {
     "Computer Science": "https://science.rpi.edu/computer-science/people",
     "Mathematical Sciences": "https://science.rpi.edu/mathematical-sciences/people",
@@ -48,15 +36,12 @@ DEPARTMENT_URLS = {
     "Lally School of Management": "https://lally.rpi.edu/people",
 }
 
-# profile links usually contain one of these path pieces
+# Profile links usually contain one of these.
 PROFILE_HINTS = ("/people/", "/faculty/", "/directory/", "/profile/")
 
 
-# --------------------------------------------------------------------------
-# 1) SCRAPER
-# --------------------------------------------------------------------------
 def get_soup(url: str):
-    """Download a page and return BeautifulSoup (None on failure)."""
+    """Return the page as BeautifulSoup, or None on failure."""
     try:
         r = requests.get(url, headers=HEADERS, timeout=15)
         r.raise_for_status()
@@ -80,7 +65,7 @@ def scrape_listing(dept: str, url: str) -> list[dict]:
     for a in soup.find_all("a", href=True):
         href = urljoin(base, a["href"])
         name = clean(a.get_text())
-        # keep links that look like profiles, have a name-ish text, and are not the listing itself
+        # Keep profile-like links whose text looks like a name.
         if (
             any(h in href for h in PROFILE_HINTS)
             and href.rstrip("/") != url.rstrip("/")
@@ -104,7 +89,7 @@ def scrape_profile(url: str) -> dict:
     h = main.find(["h2", "h3"])
     title = clean(h.get_text()) if h else ""
     paragraphs = [clean(p.get_text()) for p in main.find_all(["p", "li"])]
-    text = " ".join(p for p in paragraphs if len(p) > 30)  # drop tiny menu-like fragments
+    text = " ".join(p for p in paragraphs if len(p) > 30)  # skip menu fragments
     return {"title": title, "research_text": text[:5000]}
 
 
@@ -127,9 +112,6 @@ def scrape_all(max_per_dept: int | None = None) -> pd.DataFrame:
     return df
 
 
-# --------------------------------------------------------------------------
-# 2) DEMO DATA (so the matcher can be tested without internet)
-# --------------------------------------------------------------------------
 def demo_dataframe() -> pd.DataFrame:
     return pd.DataFrame([
         ("Computer Science", "Prof. A (demo)", "Professor",
@@ -145,14 +127,10 @@ def demo_dataframe() -> pd.DataFrame:
     ], columns=["department", "name", "title", "research_text"]).assign(profile_url="https://rpi.edu")
 
 
-# --------------------------------------------------------------------------
-# 3) MATCHER  (TF-IDF + cosine similarity)
-# --------------------------------------------------------------------------
 class ProfessorMatcher:
     def __init__(self, df: pd.DataFrame):
         self.df = df.fillna("").reset_index(drop=True)
-        # Document = dept + title + research text. Dept/title repeated slightly so that
-        # "biomedical" or "finance" in a query also nudges toward the right department.
+        # Department is repeated to weight it a little more.
         self.df["doc"] = (
             self.df["department"] + " " + self.df["title"] + " " + self.df["research_text"]
             + " " + self.df["department"]
@@ -172,7 +150,7 @@ class ProfessorMatcher:
         return out[["name", "department", "title", "score", "profile_url"]]
 
     def explain(self, question: str, row_name: str, n_terms: int = 5) -> list[str]:
-        """Which shared words drove the match? (nice for the report: interpretability)"""
+        """Return the shared terms that contributed most to the match."""
         idx = self.df.index[self.df["name"] == row_name][0]
         q = self.vectorizer.transform([question]).toarray().ravel()
         d = self.matrix[idx].toarray().ravel()
@@ -196,9 +174,6 @@ def format_answer(question: str, matcher: ProfessorMatcher, results: pd.DataFram
     return "\n".join(lines)
 
 
-# --------------------------------------------------------------------------
-# 4) CHAT LOOP
-# --------------------------------------------------------------------------
 def chat(matcher: ProfessorMatcher):
     print("RPI Research Finder - describe the research you want to do (or 'quit').")
     print("Tip: add 'in <department>' to filter, e.g. 'volatility modeling in Lally'.")

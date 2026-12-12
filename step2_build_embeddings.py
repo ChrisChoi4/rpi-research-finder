@@ -1,25 +1,11 @@
-"""
-step2_build_embeddings.py
--------------------------
-STEP 2: Turn every professor's text into embeddings (lists of numbers that capture meaning),
-so the website can compare them to whatever the user types.
+"""Step 2: split profiles into chunks and build embeddings.
 
-How to run (after step 1):
-    python step2_build_embeddings.py                              # builds the main model (used by the website)
-    python step2_build_embeddings.py --model all-mpnet-base-v2    # builds one specific model
-    python step2_build_embeddings.py --all                        # builds every model in EVALUATION_MODELS
+Usage:
+    python step2_build_embeddings.py                              # main model
+    python step2_build_embeddings.py --model all-mpnet-base-v2    # a specific model
+    python step2_build_embeddings.py --all                        # every model in EVALUATION_MODELS
 
-The first run downloads the model from the internet (about 90 MB for MiniLM). After that it's saved.
-
-Output:
-    data/chunks.csv                      the text pieces that were embedded (same for every model)
-    data/embeddings_<model name>.npy     one row of numbers for each row in chunks.csv
-
-Why chunks?
-    Embedding models only read a limited amount of text (MiniLM reads roughly 200 words).
-    A professor's bio + research + publications is often longer than that, so we split it
-    into ~150-word pieces ("chunks") and embed each piece. When someone searches, a
-    professor's score is the score of their BEST matching chunk.
+Writes data/chunks.csv and data/embeddings_<model>.npy.
 """
 
 import argparse
@@ -31,10 +17,7 @@ import settings
 
 
 def build_profile_text(professor):
-    """Combine the useful columns of one professor into one block of text.
-
-    Research comes first so it lands in the first chunk, since it's the most useful part.
-    """
+    # Research goes first so it lands in the first chunk.
     parts = [
         f"{professor['name']}, {professor['department']}.",
         professor["research"],
@@ -46,27 +29,22 @@ def build_profile_text(professor):
 
 
 def split_into_chunks(text, words_per_chunk, overlap=30):
-    """Split text into pieces of about `words_per_chunk` words.
-
-    Neighboring chunks share `overlap` words, so a sentence that falls on a boundary
-    still appears whole in at least one chunk.
-    """
+    """Split text into overlapping chunks of about words_per_chunk words."""
     words = text.split()
     if len(words) <= words_per_chunk:
         return [" ".join(words)]
 
     chunks = []
-    overlap = min(overlap, words_per_chunk // 5)  # keeps the overlap small if you set a small chunk size
+    overlap = min(overlap, words_per_chunk // 5)
     step = words_per_chunk - overlap
     for start in range(0, len(words), step):
         chunks.append(" ".join(words[start:start + words_per_chunk]))
         if start + words_per_chunk >= len(words):
-            break  # this chunk already reached the end of the text
+            break
     return chunks
 
 
 def make_chunks_table(faculty):
-    """Build a table with one row per chunk, remembering which professor each chunk came from."""
     rows = []
     for row_number, professor in faculty.iterrows():
         for chunk in split_into_chunks(build_profile_text(professor), settings.WORDS_PER_CHUNK):
@@ -75,13 +53,11 @@ def make_chunks_table(faculty):
 
 
 def build_embeddings(model_name):
-    # Imported here (not at the top) because loading the library takes a few seconds.
     from sentence_transformers import SentenceTransformer
 
     if not settings.FACULTY_FILE.exists():
         raise SystemExit(f"Couldn't find {settings.FACULTY_FILE}. Run step1_scrape_faculty.py first.")
 
-    # .fillna("") turns empty cells into empty text instead of NaN, which would break the text joining.
     faculty = pd.read_csv(settings.FACULTY_FILE).fillna("")
     chunks = make_chunks_table(faculty)
     chunks.to_csv(settings.CHUNKS_FILE, index=False)
@@ -90,8 +66,7 @@ def build_embeddings(model_name):
     print(f"Loading model: {model_name}")
     model = SentenceTransformer(model_name)
 
-    # normalize_embeddings=True scales every vector to length 1. That way a simple dot
-    # product between two vectors equals their cosine similarity (used in search_engine.py).
+    # Normalized so a dot product equals cosine similarity.
     embeddings = model.encode(
         chunks["chunk_text"].tolist(),
         normalize_embeddings=True,

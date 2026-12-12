@@ -1,16 +1,16 @@
-# API keys and secrets: never upload these
+# Secrets
 .env
 .env.*
 .streamlit/secrets.toml
 
-# Python's virtual environment (each person makes their own)
+# Virtual environments
 .venv/
 .venv-old/
 venv/
 env/
 ENV/
 
-# Python cache and build files (Python recreates these automatically)
+# Python cache and build files
 __pycache__/
 *.py[cod]
 *.egg-info/
@@ -21,21 +21,20 @@ dist/
 .ruff_cache/
 .ipynb_checkpoints/
 
-# AI coding assistant folders
+# AI assistant folders
 .agents/
 .claude/
 CLAUDE.local.md
 
-# Editor and OS system files
+# Editor and OS files
 .vscode/
 .idea/
 *.swp
 .DS_Store
 Thumbs.db
 
-# Logs and temporary files
+# Logs and temp files
 *.log
 *.tmp
 
-# Note: the data/ folder is NOT ignored on purpose. faculty.csv, chunks.csv, and the
-# embeddings files are small, and the website needs them if you put it online.
+# data/ is tracked on purpose: the website needs it when deployed.

@@ -1,26 +1,10 @@
-"""
-step4_evaluate.py
------------------
-STEP 4: Measure how well each search method works, for the "model performance" part of the report.
+"""Step 4: compare keyword search and each embedding model on test_queries.csv.
 
-How to run (after steps 1 and 2):
-    python step2_build_embeddings.py --all    # build embeddings for every model being compared
+Usage:
+    python step2_build_embeddings.py --all
     python step4_evaluate.py
 
-It compares:
-    - Keyword search (TF-IDF), the baseline
-    - Each embedding model in EVALUATION_MODELS (settings.py) that has embeddings built
-
-It uses test_queries.csv: example searches plus the professors a person judged relevant.
-WRITE THESE LABELS BEFORE LOOKING AT THE SEARCH RESULTS, so the test is fair.
-
-Metrics (computed on the top K professors returned for each query):
-    Precision@K  share of the returned professors that are relevant
-    Recall@K     share of the relevant professors that were returned
-    Hit rate@K   share of queries with at least one relevant professor in the top K
-
-Output:
-    A results table in the terminal, also saved to data/evaluation_results.csv for the report.
+Reports precision, recall and hit rate at K and saves them to data/evaluation_results.csv.
 """
 
 import pandas as pd
@@ -28,12 +12,12 @@ import pandas as pd
 import settings
 from search_engine import KeywordSearch, SemanticSearch
 
-K = 5  # how many results to check per query
+K = 5
 
 
 def load_test_queries():
     queries = pd.read_csv(settings.TEST_QUERIES_FILE).fillna("")
-    # "Name One; Name Two" -> {"name one", "name two"}  (lowercase so capitalization doesn't matter)
+    # "Name One; Name Two" -> {"name one", "name two"}
     queries["relevant"] = queries["relevant_professors"].apply(
         lambda names: {name.strip().lower() for name in names.split(";") if name.strip()}
     )
@@ -41,7 +25,7 @@ def load_test_queries():
 
 
 def check_names_exist(queries, faculty):
-    """Warn about labeled names that aren't in faculty.csv (usually a typo), since they can never be found."""
+    """Warn about labeled names missing from faculty.csv."""
     known = set(faculty["name"].str.lower())
     for row in queries.itertuples():
         for name in row.relevant - known:
@@ -51,7 +35,7 @@ def check_names_exist(queries, faculty):
 def evaluate(search_method, queries):
     precision_scores, recall_scores, hits = [], [], []
     for row in queries.itertuples():
-        # minimum_score is set very low so every method returns a full top K to compare.
+        # -1.0 disables the score cutoff so every method returns K results.
         results = search_method.search(row.query, number_of_results=K, minimum_score=-1.0)
         returned = set(results["name"].str.lower())
         found = len(returned & row.relevant)
@@ -76,7 +60,7 @@ def main():
     try:
         methods = [KeywordSearch()]
     except (FileNotFoundError, ValueError) as error:
-        raise SystemExit(str(error))  # print a clear message instead of a long error
+        raise SystemExit(str(error))
     for model_name in settings.EVALUATION_MODELS:
         if settings.embeddings_file(model_name).exists():
             methods.append(SemanticSearch(model_name))

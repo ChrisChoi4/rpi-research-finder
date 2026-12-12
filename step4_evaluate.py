@@ -1,4 +1,4 @@
-"""Step 4: compare keyword search and each embedding model on test_queries.csv.
+"""Step 4: compare TF-IDF, BM25 and each embedding model on test_queries.csv.
 
 Usage:
     python step2_build_embeddings.py --all
@@ -10,7 +10,7 @@ Reports precision, recall and hit rate at K and saves them to data/evaluation_re
 import pandas as pd
 
 import settings
-from search_engine import KeywordSearch, SemanticSearch
+from search_engine import BM25Search, KeywordSearch, SemanticSearch
 
 K = 5
 
@@ -58,7 +58,7 @@ def main():
         raise SystemExit("test_queries.csv has no labeled queries yet.")
 
     try:
-        methods = [KeywordSearch()]
+        methods = [KeywordSearch(), BM25Search()]
     except (FileNotFoundError, ValueError) as error:
         raise SystemExit(str(error))
     for model_name in settings.EVALUATION_MODELS:

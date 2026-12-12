@@ -1,6 +1,7 @@
 """Search logic shared by the website and the evaluation.
 
-SemanticSearch matches on meaning (embeddings); KeywordSearch is a TF-IDF baseline.
+SemanticSearch matches on meaning (embeddings); KeywordSearch (TF-IDF) and
+BM25Search are keyword baselines.
 """
 
 import numpy as np
@@ -87,5 +88,39 @@ class KeywordSearch:
         query_vector = self.vectorizer.transform([query])
         # TF-IDF vectors are normalized, so this is cosine similarity.
         chunk_scores = (self.chunk_vectors @ query_vector.T).toarray().ravel()
+        return rank_professors(self.faculty, self.chunks, chunk_scores,
+                               number_of_results, minimum_score, departments)
+
+
+class BM25Search:
+    """BM25 keyword baseline (Okapi BM25).
+
+    Unlike TF-IDF, repeated words give diminishing returns (k1) and long chunks
+    are penalized (b). Scores are not limited to 0-1.
+    """
+
+    def __init__(self, k1=1.5, b=0.75):
+        from sklearn.feature_extraction.text import CountVectorizer
+
+        self.faculty, self.chunks = load_tables()
+        self.vectorizer = CountVectorizer(stop_words="english")
+        counts = self.vectorizer.fit_transform(self.chunks["chunk_text"]).tocsr().astype(np.float64)
+
+        chunk_lengths = np.asarray(counts.sum(axis=1)).ravel()
+        doc_freq = np.bincount(counts.indices, minlength=counts.shape[1])
+        idf = np.log((len(chunk_lengths) - doc_freq + 0.5) / (doc_freq + 0.5) + 1)
+
+        # Precompute every term's BM25 weight in every chunk.
+        length_norm = k1 * (1 - b + b * chunk_lengths / chunk_lengths.mean())
+        row_of_entry = np.repeat(np.arange(counts.shape[0]), np.diff(counts.indptr))
+        tf = counts.data
+        counts.data = idf[counts.indices] * tf * (k1 + 1) / (tf + length_norm[row_of_entry])
+        self.term_weights = counts
+        self.name = "Keyword (BM25)"
+
+    def search(self, query, number_of_results=settings.DEFAULT_NUMBER_OF_RESULTS,
+               minimum_score=0.0, departments=None):
+        query_counts = self.vectorizer.transform([query])
+        chunk_scores = (self.term_weights @ query_counts.T).toarray().ravel()
         return rank_professors(self.faculty, self.chunks, chunk_scores,
                                number_of_results, minimum_score, departments)
